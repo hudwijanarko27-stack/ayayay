@@ -23,6 +23,18 @@ jobs:
       VIDEO: ${{ inputs.video }}
     steps:
       - uses: actions/checkout@v4
+      - name: Find the project folder (where package.json is)
+        id: find
+        run: |
+          P=$(find . -name package.json -not -path "*/node_modules/*" | head -1)
+          if [ -z "$P" ]; then echo "package.json not found in the repo. Upload package.json (and the other root files) to the repo root."; ls -R | head -50; exit 1; fi
+          echo "dir=$(dirname "$P")" >> "$GITHUB_OUTPUT"
+          echo "Project folder: $(dirname "$P")"
+      - name: Unpack src.zip (if you uploaded the src folder as a zip)
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: |
+          if [ -f src.zip ]; then unzip -oq src.zip; echo "src.zip unpacked"; fi
+          test -d src/videos/$VIDEO || { echo "src/videos/$VIDEO not found. Check that src (or src.zip) is in the repo."; ls; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -31,10 +43,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg libnss3 libdbus-1-3 libatk1.0-0 libgbm-dev libasound2t64 libxrandr2 libxkbcommon-dev libxfixes3 libxcomposite1 libxdamage1 libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2
       - name: Install packages
+        working-directory: ${{ steps.find.outputs.dir }}
         run: npm install --no-audit --no-fund
       - name: Checks (logic + framing)
+        working-directory: ${{ steps.find.outputs.dir }}
         run: npx tsx --tsconfig src/videos/$VIDEO/tsconfig.json src/engine/check/gates.ts
       - name: Render
+        working-directory: ${{ steps.find.outputs.dir }}
         run: |
           mkdir -p out
           V=$(cat src/videos/$VIDEO/VERSION 2>/dev/null || echo v1)
@@ -44,5 +59,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.video }}-${{ inputs.size }}
-          path: out/*.mp4
+          path: ${{ steps.find.outputs.dir }}/out/*.mp4
           retention-days: 14
