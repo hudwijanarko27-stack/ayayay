@@ -1,6 +1,4 @@
-# Render one video of the animated-shorts-kit on GitHub (Actions tab -> Render video -> Run workflow).
-# Put this file at: .github/workflows/render.yml   (the kit's "code" folder content must be at the repo root)
-name: Render video
+name: Render video (single job)
 on:
   workflow_dispatch:
     inputs:
@@ -9,7 +7,7 @@ on:
         required: true
         default: "05_ep01"
       size:
-        description: "preview = 540x960 (fast test), full = 1080x1920"
+        description: "preview = 540x960, full = 1080x1920"
         required: true
         default: "preview"
         type: choice
@@ -18,7 +16,7 @@ on:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360          # 6 hours = the maximum GitHub allows for one job
     env:
       VIDEO: ${{ inputs.video }}
     steps:
@@ -27,14 +25,13 @@ jobs:
         id: find
         run: |
           P=$(find . -name package.json -not -path "*/node_modules/*" | head -1)
-          if [ -z "$P" ]; then echo "package.json not found in the repo. Upload package.json (and the other root files) to the repo root."; ls -R | head -50; exit 1; fi
+          if [ -z "$P" ]; then echo "package.json not found in the repo."; ls -R | head -50; exit 1; fi
           echo "dir=$(dirname "$P")" >> "$GITHUB_OUTPUT"
-          echo "Project folder: $(dirname "$P")"
-      - name: Unpack src.zip (if you uploaded the src folder as a zip)
+      - name: Unpack src.zip (replaces any old src file or folder)
         working-directory: ${{ steps.find.outputs.dir }}
         run: |
-          if [ -f src.zip ]; then unzip -oq src.zip; echo "src.zip unpacked"; fi
-          test -d src/videos/$VIDEO || { echo "src/videos/$VIDEO not found. Check that src (or src.zip) is in the repo."; ls; exit 1; }
+          if [ -f src.zip ]; then rm -rf _unz && mkdir _unz && unzip -oq src.zip -d _unz && rm -rf src && mv _unz/src src && rm -rf _unz; fi
+          test -d src/videos/$VIDEO || { echo "src/videos/$VIDEO not found."; ls src/videos 2>/dev/null; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -55,7 +52,7 @@ jobs:
           V=$(cat src/videos/$VIDEO/VERSION 2>/dev/null || echo v1)
           if [ "${{ inputs.size }}" = "full" ]; then COMP=Video; else COMP=Preview; fi
           npx remotion render src/index.ts $COMP "out/${VIDEO}_${V}_${{ inputs.size }}.mp4" \
-            --codec h264 --crf 18 --gl=swangle --timeout=240000 --concurrency=2
+            --codec h264 --crf 18 --gl=swangle --timeout=240000 --concurrency=$(nproc)
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.video }}-${{ inputs.size }}
